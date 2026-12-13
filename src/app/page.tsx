@@ -1,68 +1,233 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { Medicamento, Movimiento, Perfil } from '@/types/farmacia';
+import MostradorPOS from '@/components/MostradorPOS';
+import CorteCiego from '@/components/CorteCiego';
+import PanelAdmin from '@/components/PanelAdmin';
+import { LogOut, Store, ShieldCheck, Lock } from 'lucide-react';
+
+export default function HomePage() {
+  const [perfil, setPerfil] = useState<Perfil | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [errorLogin, setErrorLogin] = useState('');
+
+  const [vista, setVista] = useState<'mostrador' | 'corte' | 'admin'>('mostrador');
+  const [medicamentos, setMedicamentos] = useState<Medicamento[]>([]);
+  const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
+  const [cortes, setCortes] = useState<any[]>([]);
+
+  const cargarDatos = async () => {
+    const [{ data: meds }, { data: movs }, { data: cortesData }] = await Promise.all([
+      supabase
+        .from('medicamentos')
+        .select('*, lotes(*)')
+        .eq('activo', true)
+        .order('nombre_comercial'),
+      supabase
+        .from('movimientos_inventario')
+        .select('*, medicamentos(nombre_comercial, presentacion), perfiles(nombre)')
+        .order('created_at', { ascending: false })
+        .limit(300),
+      supabase
+        .from('cortes_caja')
+        .select('*, perfiles(nombre)')
+        .order('created_at', { ascending: false })
+        .limit(50),
+    ]);
+
+    if (meds) setMedicamentos(meds as Medicamento[]);
+    if (movs) setMovimientos(movs as Movimiento[]);
+    if (cortesData) setCortes(cortesData);
+  };
+
+  const verificarSesion = async () => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      setPerfil(null);
+      setCargando(false);
+      return;
+    }
+
+    const { data: perf } = await supabase
+      .from('perfiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
+    if (perf && perf.activo) {
+      setPerfil(perf as Perfil);
+      await cargarDatos();
+    } else {
+      await supabase.auth.signOut();
+      setPerfil(null);
+    }
+    setCargando(false);
+  };
+
+  useEffect(() => {
+    verificarSesion();
+  }, []);
+
+  const iniciarSesion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorLogin('');
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setErrorLogin('Correo o contraseña incorrectos.');
+      return;
+    }
+    setCargando(true);
+    await verificarSesion();
+  };
+
+  const cerrarSesion = async () => {
+    await supabase.auth.signOut();
+    setPerfil(null);
+  };
+
+  if (cargando) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-600">
+        Cargando sistema de farmacia...
+      </div>
+    );
+  }
+
+  if (!perfil) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+        <form
+          onSubmit={iniciarSesion}
+          className="bg-white p-8 rounded-2xl shadow-md border border-slate-200 w-full max-w-sm space-y-4"
+        >
+          <h1 className="text-xl font-bold text-slate-900 text-center">
+            Inventario Farmacia Consultorio
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-xs text-slate-500 text-center">
+            Inicia sesión con tu usuario asignado
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+          {errorLogin && (
+            <p className="text-xs text-red-600 bg-red-50 p-2 rounded text-center">{errorLogin}</p>
+          )}
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Correo electrónico"
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
+          />
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Contraseña"
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
+          />
+          <button
+            type="submit"
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-lg transition"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            Entrar
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <header className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="font-bold text-slate-900 text-lg">Farmacia Consultorio</span>
+          <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+            {perfil.nombre} ({perfil.rol})
+          </span>
         </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setVista('mostrador')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition ${
+              vista === 'mostrador'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Store className="w-4 h-4" />
+            <span>Mostrador</span>
+          </button>
+
+          <button
+            onClick={() => setVista('corte')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition ${
+              vista === 'corte'
+                ? 'bg-amber-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Lock className="w-4 h-4" />
+            <span>Corte de Turno</span>
+          </button>
+
+          {perfil.rol === 'admin' && (
+            <button
+              onClick={() => setVista('admin')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition ${
+                vista === 'admin'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Admin y Pedidos</span>
+            </button>
+          )}
+
+          <button
+            onClick={cerrarSesion}
+            className="p-2 text-slate-500 hover:text-red-600 rounded-lg"
+            title="Cerrar sesión"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto p-6">
+        {vista === 'mostrador' && (
+          <MostradorPOS
+            perfil={perfil}
+            medicamentos={medicamentos}
+            onRecargar={cargarDatos}
+          />
+        )}
+
+        {vista === 'corte' && (
+          <CorteCiego
+            perfil={perfil}
+            medicamentos={medicamentos}
+            onCorteCompletado={cargarDatos}
+          />
+        )}
+
+        {vista === 'admin' && perfil.rol === 'admin' && (
+          <PanelAdmin
+            perfil={perfil}
+            medicamentos={medicamentos}
+            movimientos={movimientos}
+            cortes={cortes}
+            onRecargar={cargarDatos}
+          />
+        )}
       </main>
     </div>
   );
