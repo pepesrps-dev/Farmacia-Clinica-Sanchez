@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Medicamento, Perfil } from '@/types/farmacia';
+import EscanerCamara from './EscanerCamara';
 import { Search, ShoppingCart, AlertTriangle, Plus, Minus, Trash2, CheckCircle2 } from 'lucide-react';
 
 interface ItemCarrito {
@@ -56,10 +57,28 @@ export default function MostradorPOS({
     }
   };
 
+  // Escaneo con cámara del celular
+  const manejarEscaneoCamara = (cod: string) => {
+    const exacto = medicamentos.find((m) => m.codigo_barras === cod);
+    if (exacto) {
+      agregarAlCarrito(exacto);
+      setBusqueda('');
+    } else {
+      setBusqueda(cod);
+      setMensaje({
+        tipo: 'err',
+        texto: `No se encontró ningún medicamento registrado con el código ${cod}.`,
+      });
+    }
+  };
+
   const agregarAlCarrito = (med: Medicamento) => {
     const disponible = stockTotal(med);
     if (disponible <= 0) {
-      setMensaje({ tipo: 'err', texto: `Sin existencia de ${med.nombre_comercial}. Regístralo como "No había".` });
+      setMensaje({
+        tipo: 'err',
+        texto: `Sin existencia de ${med.nombre_comercial}. Regístralo como "No había".`,
+      });
       return;
     }
 
@@ -67,7 +86,10 @@ export default function MostradorPOS({
       const existe = prev.find((i) => i.medicamento.id === med.id);
       if (existe) {
         if (existe.cantidad + 1 > disponible) {
-          setMensaje({ tipo: 'err', texto: `Solo hay ${disponible} cajas disponibles de${med.nombre_comercial}.` });
+          setMensaje({
+            tipo: 'err',
+            texto: `Solo hay ${disponible} cajas disponibles de ${med.nombre_comercial}.`,
+          });
           return prev;
         }
         return prev.map((i) =>
@@ -162,7 +184,7 @@ export default function MostradorPOS({
     // Si el empleado dice "no había" pero el sistema marca stock > 0, se etiqueta como alerta
     const etiquetaAlerta =
       stockEnSistema > 0
-        ? `[ALERTA: Sistema marcaba ${stockEnSistema} pzas]${negadoTexto || 'Negado en mostrador'}`
+        ? `[ALERTA: Sistema marcaba ${stockEnSistema} pzas] ${negadoTexto || 'Negado en mostrador'}`
         : negadoTexto || 'Sin stock en farmacia';
 
     const { error } = await supabase.from('movimientos_inventario').insert({
@@ -191,17 +213,20 @@ export default function MostradorPOS({
       {/* Columna Izquierda: Buscador y Catálogo */}
       <div className="lg:col-span-2 space-y-4">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
-          <div className="relative">
-            <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3" />
-            <input
-              ref={inputBusquedaRef}
-              type="text"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              onKeyDown={manejarEnterBusqueda}
-              placeholder="Escanea código de barras o escribe nombre / sustancia activa..."
-              className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 text-slate-900"
-            />
+          <div className="flex gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3" />
+              <input
+                ref={inputBusquedaRef}
+                type="text"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                onKeyDown={manejarEnterBusqueda}
+                placeholder="Escanea código o escribe nombre / sustancia..."
+                className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 text-slate-900"
+              />
+            </div>
+            <EscanerCamara textoBoton="Escanear" onDetectado={manejarEscaneoCamara} />
           </div>
         </div>
 

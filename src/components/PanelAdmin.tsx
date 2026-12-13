@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Medicamento, Movimiento, Perfil } from '@/types/farmacia';
+import EscanerCamara from './EscanerCamara';
 import {
   PackagePlus,
   TrendingUp,
@@ -134,7 +135,6 @@ export default function PanelAdmin({
       const stockActual = med ? stockTotal(med) : 0;
       const excedeMaximo = med && stockActual + cant > med.stock_maximo;
 
-      // Buscar si ya existe ese lote para ese medicamento, o crearlo
       let loteId = med?.lotes?.find(
         (l) => l.numero_lote.toLowerCase() === loteSurtido.trim().toLowerCase()
       )?.id;
@@ -276,12 +276,15 @@ export default function PanelAdmin({
             placeholder="Presentación (ej. 20 tabs 500mg)"
             className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
           />
-          <input
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value)}
-            placeholder="Código de barras (escanea aquí)"
-            className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
-          />
+          <div className="flex gap-2">
+            <input
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+              placeholder="Código de barras"
+              className="w-full min-w-0 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
+            />
+            <EscanerCamara textoBoton="Cámara" onDetectado={(cod) => setCodigo(cod)} />
+          </div>
           <input
             required
             type="number"
@@ -358,19 +361,32 @@ export default function PanelAdmin({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <select
-            required
-            value={medSurtidoId}
-            onChange={(e) => setMedSurtidoId(e.target.value)}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white"
-          >
-            <option value="">Selecciona medicamento existente... *</option>
-            {medicamentos.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.nombre_comercial} (Actual: {stockTotal(m)} / Máx: {m.stock_maximo})
-              </option>
-            ))}
-          </select>
+          <div className="flex gap-2">
+            <select
+              required
+              value={medSurtidoId}
+              onChange={(e) => setMedSurtidoId(e.target.value)}
+              className="w-full min-w-0 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white"
+            >
+              <option value="">Selecciona medicamento existente... *</option>
+              {medicamentos.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nombre_comercial} (Actual: {stockTotal(m)} / Máx: {m.stock_maximo})
+                </option>
+              ))}
+            </select>
+            <EscanerCamara
+              textoBoton="Escanear"
+              onDetectado={(cod) => {
+                const encontrado = medicamentos.find((m) => m.codigo_barras === cod);
+                if (encontrado) {
+                  setMedSurtidoId(encontrado.id);
+                } else {
+                  alert(`No hay ningún medicamento registrado con el código ${cod}. Dalo de alta primero arriba.`);
+                }
+              }}
+            />
+          </div>
 
           <input
             required
@@ -486,7 +502,7 @@ export default function PanelAdmin({
                         {c.perfiles?.nombre || 'Empleado'}
                       </span>{' '}
                       <span className="text-xs text-slate-500">
-                        • {new Date(c.created_at).toLocaleString('es-MX')}
+                        - {new Date(c.created_at).toLocaleString('es-MX')}
                       </span>
                     </div>
                     <span
