@@ -28,6 +28,8 @@ export default function MostradorPOS({
   const [medNegadoId, setMedNegadoId] = useState('');
   const inputBusquedaRef = useRef<HTMLInputElement>(null);
 
+  const esAdmin = perfil.rol === 'admin';
+
   useEffect(() => {
     inputBusquedaRef.current?.focus();
   }, []);
@@ -88,7 +90,9 @@ export default function MostradorPOS({
         if (existe.cantidad + 1 > disponible) {
           setMensaje({
             tipo: 'err',
-            texto: `Solo hay ${disponible} cajas disponibles de ${med.nombre_comercial}.`,
+            texto: esAdmin
+              ? `Solo hay ${disponible} cajas disponibles de ${med.nombre_comercial}.`
+              : `No hay más cajas disponibles de ${med.nombre_comercial} en el sistema.`,
           });
           return prev;
         }
@@ -108,7 +112,15 @@ export default function MostradorPOS({
           if (item.medicamento.id !== id) return item;
           const nueva = item.cantidad + delta;
           const max = stockTotal(item.medicamento);
-          if (nueva > max) return item;
+          if (nueva > max) {
+            setMensaje({
+              tipo: 'err',
+              texto: esAdmin
+                ? `Solo hay ${max} cajas disponibles de ${item.medicamento.nombre_comercial}.`
+                : `No hay más cajas disponibles de ${item.medicamento.nombre_comercial} en el sistema.`,
+            });
+            return item;
+          }
           return { ...item, cantidad: nueva };
         })
         .filter((item) => item.cantidad > 0)
@@ -142,7 +154,7 @@ export default function MostradorPOS({
             medicamento_id: item.medicamento.id,
             lote_id: lote.id,
             tipo: 'venta',
-            cantidad: -tomar, // Negativo para restar stock en el trigger
+            cantidad: -tomar,
             precio_unitario: item.medicamento.precio_venta,
             motivo: 'Venta en mostrador',
             usuario_id: perfil.id,
@@ -265,7 +277,13 @@ export default function MostradorPOS({
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    Existencia: {stock} cajas
+                    {esAdmin
+                      ? `Existencia: ${stock} cajas`
+                      : sinStock
+                      ? 'Agotado'
+                      : stock <= med.stock_minimo
+                      ? 'Disponible (Pocas)'
+                      : 'Disponible'}
                   </span>
                   {med.codigo_barras && (
                     <span className="text-slate-400 font-mono">{med.codigo_barras}</span>
@@ -295,7 +313,9 @@ export default function MostradorPOS({
               <option value="">Selecciona medicamento...</option>
               {medicamentos.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.nombre_comercial} ({stockTotal(m)} en sist.)
+                  {esAdmin
+                    ? `${m.nombre_comercial} (${stockTotal(m)} en sist.)`
+                    : m.nombre_comercial}
                 </option>
               ))}
             </select>

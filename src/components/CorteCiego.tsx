@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Medicamento, Perfil } from '@/types/farmacia';
 import { Lock, CheckCircle2, ClipboardCheck } from 'lucide-react';
@@ -18,18 +18,57 @@ export default function CorteCiego({
   const [tarjeta, setTarjeta] = useState('');
   const [notas, setNotas] = useState('');
   const [conteosFisicos, setConteosFisicos] = useState<Record<string, string>>({});
+  const [idsSorteados, setIdsSorteados] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [enviadoOk, setEnviadoOk] = useState(false);
+
+  const storageKey = `arqueo_ciego_${perfil.id}`;
 
   const stockTotal = (med: Medicamento) =>
     (med.lotes || []).reduce((acc, l) => acc + l.cantidad_actual, 0);
 
-  // Selecciona hasta 5 medicamentos al azar con existencia > 0 para arqueo sorpresa
-  const muestraSorpresa = useMemo(() => {
+  // Congela los 5 medicamentos sorteados en localStorage hasta que se envíe el corte
+  useEffect(() => {
+    if (medicamentos.length === 0) return;
+
+    try {
+      const guardado = localStorage.getItem(storageKey);
+      if (guardado) {
+        const idsGuardados: string[] = JSON.parse(guardado);
+        const validos = idsGuardados.filter((id) =>
+          medicamentos.some((m) => m.id === id)
+        );
+        if (validos.length > 0) {
+          setIdsSorteados(validos);
+          return;
+        }
+      }
+    } catch {
+      // Si localStorage falla o tiene datos corruptos, genera un sorteo nuevo
+    }
+
     const conStock = medicamentos.filter((m) => stockTotal(m) > 0);
-    const mezclados = [...conStock].sort(() => Math.random() - 0.5);
-    return mezclados.slice(0, 5);
-  }, [medicamentos]);
+    const copia = [...conStock];
+    for (let i = copia.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copia[i], copia[j]] = [copia[j], copia[i]];
+    }
+
+    const elegidos = copia.slice(0, 5).map((m) => m.id);
+    setIdsSorteados(elegidos);
+
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(elegidos));
+    } catch {
+      // Ignorar si el navegador restringe almacenamiento
+    }
+  }, [medicamentos, storageKey]);
+
+  const muestraSorpresa = useMemo(() => {
+    return idsSorteados
+      .map((id) => medicamentos.find((m) => m.id === id))
+      .filter((m): m is Medicamento => Boolean(m));
+  }, [idsSorteados, medicamentos]);
 
   const registrarCorte = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,7 +97,7 @@ export default function CorteCiego({
       const totalDeclarado = efecNum + tarjNum;
       const diferencia = Number((totalDeclarado - totalSistema).toFixed(2));
 
-      // 2. Evaluar los 5 medicamentos del arqueo sorpresa
+      // 2. Evaluar los 5 medicamentos del arqueo sorpresa contra el stock real actual
       let hayDiscrepanciaStock = false;
       const detalleArqueo = muestraSorpresa.map((med) => {
         const esperado = stockTotal(med);
@@ -90,10 +129,18 @@ export default function CorteCiego({
 
       if (errInsert) throw errInsert;
 
+      // Liberar el sorteo congelado solo hasta que el corte quedó guardado en BD
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        // Ignorar
+      }
+
       setEfectivo('');
       setTarjeta('');
       setNotas('');
       setConteosFisicos({});
+      setIdsSorteados([]);
       setEnviadoOk(true);
       onCorteCompletado();
     } catch (err: any) {
@@ -126,7 +173,7 @@ export default function CorteCiego({
           <span>Corte de Caja Ciego y Conteo Rápido</span>
         </div>
         <p className="text-xs text-slate-500 mt-1">
-          Cuenta el dinero físico en caja y las cajas de los 5 medicamentos solicitados antes de cerrar turno.
+          Cuenta el dinero físico en caja y las cajas de los medicamentos solicitados antes de cerrar turno.
         </p>
       </div>
 
@@ -161,7 +208,7 @@ export default function CorteCiego({
         </div>
       </div>
 
-      {/* Parte 2: Arqueo sorpresa de 5 productos */}
+      {/* Parte 2: Arqueo sorpresa congelado */}
       {muestraSorpresa.length > 0 && (
         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
           <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
