@@ -54,7 +54,7 @@ export default function CorteCiego({
       [copia[i], copia[j]] = [copia[j], copia[i]];
     }
 
-    const elegidos = copia.slice(0, 5).map((m) => m.id);
+    const elegidos = copia.slice(0, 3).map((m) => m.id);
     setIdsSorteados(elegidos);
 
     try {
