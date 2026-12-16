@@ -14,6 +14,7 @@ import {
   Receipt,
   Truck,
   CalendarClock,
+  DollarSign,
 } from 'lucide-react';
 
 export default function PanelAdmin({
@@ -29,6 +30,11 @@ export default function PanelAdmin({
   cortes: any[];
   onRecargar: () => void;
 }) {
+  // Fecha seleccionada para el resumen diario (por defecto hoy en formato YYYY-MM-DD)
+  const [fechaResumen, setFechaResumen] = useState(() =>
+    new Date().toLocaleDateString('en-CA')
+  );
+
   // Estados Alta Inicial
   const [nombre, setNombre] = useState('');
   const [sustancia, setSustancia] = useState('');
@@ -53,6 +59,71 @@ export default function PanelAdmin({
 
   const stockTotal = (med: Medicamento) =>
     (med.lotes || []).reduce((acc, l) => acc + l.cantidad_actual, 0);
+
+  // Cálculo automático de ventas del día seleccionado (separado por Consulta vs Mostrador)
+  const ventasDelDia = movimientos.filter(
+    (m) =>
+      m.tipo === 'venta' &&
+      new Date(m.created_at).toLocaleDateString('en-CA') === fechaResumen
+  );
+
+  const ventasConsultaDia = ventasDelDia.filter((m) =>
+    (m.motivo || '').includes('con consulta')
+  );
+  const ventasMostradorDia = ventasDelDia.filter(
+    (m) => !(m.motivo || '').includes('con consulta')
+  );
+
+  const totalConsultaDia = ventasConsultaDia.reduce(
+    (acc, m) => acc + Math.abs(m.cantidad) * Number(m.precio_unitario),
+    0
+  );
+
+  const totalMostradorDia = ventasMostradorDia.reduce(
+    (acc, m) => acc + Math.abs(m.cantidad) * Number(m.precio_unitario),
+    0
+  );
+
+  const totalVendidoDia = totalConsultaDia + totalMostradorDia;
+
+  const cajasVendidasDia = ventasDelDia.reduce(
+    (acc, m) => acc + Math.abs(m.cantidad),
+    0
+  );
+
+  const gananciaEstimadaDia = ventasDelDia.reduce((acc, m) => {
+    const med = medicamentos.find((item) => item.id === m.medicamento_id);
+    const costoUnit = Number(med?.costo_compra) || 0;
+    const margen = Number(m.precio_unitario) - costoUnit;
+    return acc + Math.abs(m.cantidad) * margen;
+  }, 0);
+
+  const ventasPorUsuario = Object.values(
+    ventasDelDia.reduce<
+      Record<
+        string,
+        { nombre: string; consulta: number; mostrador: number; cajas: number }
+      >
+    >((acc, m) => {
+      const nombreUsuario = m.perfiles?.nombre || 'Usuario sin nombre';
+      if (!acc[nombreUsuario]) {
+        acc[nombreUsuario] = {
+          nombre: nombreUsuario,
+          consulta: 0,
+          mostrador: 0,
+          cajas: 0,
+        };
+      }
+      const monto = Math.abs(m.cantidad) * Number(m.precio_unitario);
+      if ((m.motivo || '').includes('con consulta')) {
+        acc[nombreUsuario].consulta += monto;
+      } else {
+        acc[nombreUsuario].mostrador += monto;
+      }
+      acc[nombreUsuario].cajas += Math.abs(m.cantidad);
+      return acc;
+    }, {})
+  ).sort((a, b) => b.consulta + b.mostrador - (a.consulta + a.mostrador));
 
   // 1. Alta rápida de medicamento + inventario inicial físico
   const crearMedicamentoConLote = async (e: React.FormEvent) => {
@@ -246,6 +317,84 @@ export default function PanelAdmin({
 
   return (
     <div className="space-y-8">
+      {/* 0. Resumen Automático de Salidas y Ventas del Día (En Vivo) */}
+      <div className="bg-white p-6 rounded-xl shadow-sm border border-emerald-200 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-bold text-slate-900 text-lg">
+            <DollarSign className="w-5 h-5 text-emerald-600" />
+            <span>Resumen Automático del Día (En Vivo)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-semibold text-slate-600">Fecha:</label>
+            <input
+              type="date"
+              value={fechaResumen}
+              onChange={(e) => setFechaResumen(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-slate-900 text-white rounded-xl p-4">
+            <p className="text-xs text-slate-300">Total Salidas del Día</p>
+            <p className="text-2xl font-bold mt-1">${totalVendidoDia.toFixed(2)}</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">{cajasVendidasDia} cajas en total</p>
+          </div>
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+            <p className="text-xs font-semibold text-blue-800">Con Consulta (Cobró Doctor)</p>
+            <p className="text-2xl font-bold text-blue-700 mt-1">
+              ${totalConsultaDia.toFixed(2)}
+            </p>
+            <p className="text-[11px] text-blue-600 mt-0.5">Ingreso directo consultorio</p>
+          </div>
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+            <p className="text-xs font-semibold text-emerald-800">Fuera de Consulta (Mostrador)</p>
+            <p className="text-2xl font-bold text-emerald-700 mt-1">
+              ${totalMostradorDia.toFixed(2)}
+            </p>
+            <p className="text-[11px] text-emerald-600 mt-0.5">A entregar en cierre de turno</p>
+          </div>
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+            <p className="text-xs font-semibold text-amber-800">Ganancia Estimada del Día</p>
+            <p className="text-2xl font-bold text-amber-700 mt-1">
+              ${gananciaEstimadaDia.toFixed(2)}
+            </p>
+            <p className="text-[11px] text-amber-600 mt-0.5">Sobre precio venta vs costo</p>
+          </div>
+        </div>
+
+        {ventasPorUsuario.length > 0 ? (
+          <div className="pt-2 border-t border-slate-100">
+            <p className="text-xs font-semibold text-slate-600 mb-2">
+              Desglose por persona que registró salidas ese día:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {ventasPorUsuario.map((u) => (
+                <div
+                  key={u.nombre}
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs flex flex-wrap items-center gap-2"
+                >
+                  <span className="font-bold text-slate-900">{u.nombre}:</span>
+                  <span className="text-blue-700 font-semibold">
+                    Consulta ${u.consulta.toFixed(2)}
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="text-emerald-700 font-semibold">
+                    Mostrador ${u.mostrador.toFixed(2)}
+                  </span>
+                  <span className="text-slate-500">({u.cajas} cajas)</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400">
+            No hay movimientos registrados en la fecha seleccionada.
+          </p>
+        )}
+      </div>
+
       {/* 1. Formulario Levantamiento Físico Inicial */}
       <form
         onSubmit={crearMedicamentoConLote}
@@ -475,11 +624,11 @@ export default function PanelAdmin({
       <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
         <div className="flex items-center gap-2 font-bold text-slate-900">
           <Receipt className="w-5 h-5 text-amber-600" />
-          <span>Historial de Cortes de Caja Ciegos y Arqueos Rápidos</span>
+          <span>Historial de Cierres de Turno y Arqueos Rápidos</span>
         </div>
 
         {cortes.length === 0 ? (
-          <p className="text-sm text-slate-400">Aún no hay cortes registrados.</p>
+          <p className="text-sm text-slate-400">Aún no hay cierres registrados.</p>
         ) : (
           <div className="space-y-3 max-h-96 overflow-y-auto">
             {cortes.map((c) => {
@@ -518,17 +667,17 @@ export default function PanelAdmin({
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-white p-2.5 rounded-lg border border-slate-200">
                     <div>
-                      <span className="text-slate-500">Sistema esperaba: </span>
+                      <span className="text-slate-500">Mostrador esperaba: </span>
                       <span className="font-bold text-slate-900">
                         ${Number(c.total_sistema).toFixed(2)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500">Entregado (Efec + Tarj): </span>
+                      <span className="text-slate-500">Entregado (Efec + Transf): </span>
                       <span className="font-bold text-slate-900">${declarado.toFixed(2)}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500">Diferencia caja: </span>
+                      <span className="text-slate-500">Diferencia mostrador: </span>
                       <span
                         className={`font-bold ${
                           diff < -5

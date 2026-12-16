@@ -4,7 +4,17 @@ import { useState, useRef, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Medicamento, Perfil } from '@/types/farmacia';
 import EscanerCamara from './EscanerCamara';
-import { Search, ShoppingCart, AlertTriangle, Plus, Minus, Trash2, CheckCircle2 } from 'lucide-react';
+import {
+  Search,
+  ShoppingCart,
+  AlertTriangle,
+  Plus,
+  Minus,
+  Trash2,
+  CheckCircle2,
+  ClipboardCheck,
+  DollarSign,
+} from 'lucide-react';
 
 interface ItemCarrito {
   medicamento: Medicamento;
@@ -22,6 +32,7 @@ export default function MostradorPOS({
 }) {
   const [busqueda, setBusqueda] = useState('');
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
+  const [tipoSalida, setTipoSalida] = useState<'consulta' | 'mostrador'>('consulta');
   const [procesando, setProcesando] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
   const [negadoTexto, setNegadoTexto] = useState('');
@@ -132,11 +143,16 @@ export default function MostradorPOS({
     0
   );
 
-  // Cobrar y descontar lotes por caducidad más próxima (FEFO)
+  // Registrar salida y descontar lotes por caducidad más próxima (FEFO)
   const confirmarVenta = async () => {
     if (carrito.length === 0) return;
     setProcesando(true);
     setMensaje(null);
+
+    const motivoSalida =
+      tipoSalida === 'consulta'
+        ? 'Venta con consulta (Cobró Doctor)'
+        : 'Venta fuera de consulta (Cobro en mostrador)';
 
     try {
       const movimientosInsertar: any[] = [];
@@ -156,7 +172,7 @@ export default function MostradorPOS({
             tipo: 'venta',
             cantidad: -tomar,
             precio_unitario: item.medicamento.precio_venta,
-            motivo: 'Venta en mostrador',
+            motivo: motivoSalida,
             usuario_id: perfil.id,
           });
           restante -= tomar;
@@ -174,11 +190,18 @@ export default function MostradorPOS({
       if (error) throw error;
 
       setCarrito([]);
-      setMensaje({ tipo: 'ok', texto: 'Venta registrada y descontada del inventario.' });
+      setMensaje({
+        tipo: 'ok',
+        texto:
+          tipoSalida === 'consulta'
+            ? 'Salida por consulta registrada (cobrada por el Doctor).'
+            : 'Venta fuera de consulta registrada y sumada a tu corte.',
+      });
+      setTipoSalida('consulta');
       onRecargar();
       inputBusquedaRef.current?.focus();
     } catch (err: any) {
-      setMensaje({ tipo: 'err', texto: err.message || 'Error al registrar venta' });
+      setMensaje({ tipo: 'err', texto: err.message || 'Error al registrar salida' });
     } finally {
       setProcesando(false);
     }
@@ -193,7 +216,6 @@ export default function MostradorPOS({
     const med = medicamentos.find((m) => m.id === medNegadoId);
     const stockEnSistema = med ? stockTotal(med) : 0;
 
-    // Si el empleado dice "no había" pero el sistema marca stock > 0, se etiqueta como alerta
     const etiquetaAlerta =
       stockEnSistema > 0
         ? `[ALERTA: Sistema marcaba ${stockEnSistema} pzas] ${negadoTexto || 'Negado en mostrador'}`
@@ -343,7 +365,7 @@ export default function MostradorPOS({
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
             <div className="flex items-center gap-2 font-bold text-slate-800">
               <ShoppingCart className="w-5 h-5 text-emerald-600" />
-              <span>Venta Actual</span>
+              <span>Salida de Medicamento</span>
             </div>
             <span className="text-xs text-slate-500">Atiende: {perfil.nombre}</span>
           </div>
@@ -363,10 +385,10 @@ export default function MostradorPOS({
 
           {carrito.length === 0 ? (
             <p className="text-sm text-slate-400 text-center py-12">
-              Escanea o selecciona medicamentos para cobrar
+              Escanea o selecciona medicamentos para dar salida
             </p>
           ) : (
-            <div className="space-y-3 max-h-[340px] overflow-y-auto">
+            <div className="space-y-3 max-h-[300px] overflow-y-auto">
               {carrito.map((item) => (
                 <div
                   key={item.medicamento.id}
@@ -407,17 +429,64 @@ export default function MostradorPOS({
           )}
         </div>
 
-        <div className="border-t border-slate-200 pt-4 mt-6 space-y-4">
-          <div className="flex justify-between items-center text-lg font-bold text-slate-900">
-            <span>Total a Cobrar:</span>
+        <div className="border-t border-slate-200 pt-4 mt-5 space-y-3">
+          {/* Selector: Con Consulta vs Fuera de Consulta */}
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-slate-600">¿Cómo se cobró este medicamento?</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTipoSalida('consulta')}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  tipoSalida === 'consulta'
+                    ? 'bg-blue-50 border-blue-600 text-blue-900 ring-1 ring-blue-600'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs">
+                  <ClipboardCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>Con Consulta</span>
+                </div>
+                <p className="text-[11px] opacity-80 mt-0.5">Cobró el Doctor directo</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTipoSalida('mostrador')}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  tipoSalida === 'mostrador'
+                    ? 'bg-emerald-50 border-emerald-600 text-emerald-900 ring-1 ring-emerald-600'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs">
+                  <DollarSign className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Fuera de Consulta</span>
+                </div>
+                <p className="text-[11px] opacity-80 mt-0.5">Cobro aquí en mostrador</p>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-between items-center text-lg font-bold text-slate-900 pt-1">
+            <span>Total Medicamentos:</span>
             <span className="text-2xl text-emerald-700">${totalVenta.toFixed(2)}</span>
           </div>
+
           <button
             onClick={confirmarVenta}
             disabled={carrito.length === 0 || procesando}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold rounded-xl transition shadow-sm"
+            className={`w-full py-3 disabled:bg-slate-300 text-white font-semibold rounded-xl transition shadow-sm ${
+              tipoSalida === 'consulta'
+                ? 'bg-blue-600 hover:bg-blue-700'
+                : 'bg-emerald-600 hover:bg-emerald-700'
+            }`}
           >
-            {procesando ? 'Registrando...' : 'Cobrar y Descontar Inventario'}
+            {procesando
+              ? 'Registrando...'
+              : tipoSalida === 'consulta'
+              ? 'Registrar Salida de Consulta'
+              : 'Cobrar Fuera de Consulta'}
           </button>
         </div>
       </div>
